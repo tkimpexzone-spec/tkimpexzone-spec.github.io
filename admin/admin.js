@@ -77,19 +77,66 @@ async function divisions(){const {data}=await supabase.from("divisions").select(
 async function categories(){const {data}=await supabase.from("categories").select("id,name,division_id").order("name");return data||[]}
 function table(headers,rows){return `<table class="admin-table"><thead><tr>${headers.map(x=>`<th>${x}</th>`).join("")}</tr></thead><tbody>${rows||'<tr><td colspan="6">No records yet.</td></tr>'}</tbody></table>`}
 async function loadProducts(){const {data,error}=await supabase.from("products").select("id,name,slug,is_published,is_featured,divisions(name)").order("created_at",{ascending:false});if(error){say(error.message);return;}$("productsTable").innerHTML=table(["PRODUCT","DIVISION","SLUG","STATUS","ACTIONS"],(data||[]).map(p=>`<tr><td>${p.name}</td><td>${p.divisions?.name||"—"}</td><td>${p.slug}</td><td><span class="status-pill">${p.is_published?"Published":"Draft"}</span></td><td><button data-edit-product="${p.id}">Edit</button><button data-toggle-product="${p.id}" data-published="${p.is_published}">${p.is_published?"Unpublish":"Publish"}</button><button data-delete-product="${p.id}">Delete</button></td></tr>`).join(""));$("productsTable").querySelectorAll("[data-edit-product]").forEach(b=>b.onclick=()=>editProduct(b.dataset.editProduct));$("productsTable").querySelectorAll("[data-toggle-product]").forEach(b=>b.onclick=()=>togglePublish("products",b.dataset.toggleProduct,b.dataset.published==="true",loadProducts));$("productsTable").querySelectorAll("[data-delete-product]").forEach(b=>b.onclick=()=>deleteRecord("products",b.dataset.deleteProduct,loadProducts));}
-async function editProduct(id=null){editorType="product";editingId=id;const [ds,cs]=await Promise.all([divisions(),categories()]);let p={};if(id){const r=await supabase.from("products").select("*").eq("id",id).single();p=r.data||{};}const dOpts=ds.map(x=>({value:x.id,label:x.name}));const cOpts=cs.map(x=>({value:x.id,label:x.name}));$("editorTitle").textContent=id?"Edit product":"Add product";$("editorFields").innerHTML=field("Product name","name",p.name||"","text",false,"required")+field("URL slug","slug",p.slug||"")+selectField("Division","division_id",dOpts,p.division_id)+selectField("Category","category_id",[{value:"",label:"Select category"},...cOpts],p.category_id||"")+field("Short description","short_description",p.short_description||"","text",true)+field("Detailed description","description",p.description||"","textarea",true)+field("Origin","origin",p.origin||"")+field("Available grades","grades",p.grades||"")+field("Packaging","packaging",p.packaging||"")+field("Specifications (JSON)","specifications",JSON.stringify(p.specifications||{},null,2),"textarea",true)+field("SEO title","seo_title",p.seo_title||"")+field("SEO description","seo_description",p.seo_description||"","textarea",true)+field("Cover image URL","cover_image_url",p.cover_image_url||"","url",true)+field("Upload gallery images","gallery_files","","file",true,"multiple accept=image/*")+field("Sort order","sort_order",p.sort_order??0,"number")+`<label><input type="checkbox" name="is_featured" ${p.is_featured?"checked":""}> Featured product</label><label><input type="checkbox" name="is_published" ${p.is_published?"checked":""}> Published</label>`;$("editorMessage").textContent="Gallery images upload to the product-images bucket. You can also add an externally hosted cover image URL.";openModal();}
+async function editProduct(id=null){
+ editorType="product";editingId=id;
+ const [ds,cs]=await Promise.all([divisions(),categories()]);
+ let p={};
+ if(id){
+   const r=await supabase.from("products").select("*").eq("id",id).single();
+   if(r.error)throw r.error;
+   p=r.data||{};
+ }
+ const dOpts=ds.map(x=>({value:x.id,label:x.name}));
+ const cOpts=cs.map(x=>({value:x.id,label:x.name}));
+ $("editorTitle").textContent=id?"Edit product":"Add product";
+ $("editorFields").innerHTML=
+   selectField("Business division *","division_id",[{value:"",label:"Select division"},...dOpts],p.division_id||"",false)+
+   selectField("Product category","category_id",[{value:"",label:"Select category"},...cOpts],p.category_id||"",false)+
+   field("Product name *","name",p.name||"","text",false,"required")+
+   field("URL slug (auto-generated if blank)","slug",p.slug||"")+
+   field("Short product summary","short_description",p.short_description||"","text",true)+
+   field("Full product description","description",p.description||"","textarea",true)+
+   field("Country / place of origin","origin",p.origin||"")+
+   field("Available grades / varieties","grades",p.grades||"")+
+   field("Packaging options","packaging",p.packaging||"")+
+   field("Product specifications (JSON)","specifications",JSON.stringify(p.specifications||{},null,2),"textarea",true,'placeholder=\'{"Grade":"A","Moisture":"14% max","Packaging":"25 kg / 50 kg"}\'')+
+   field("Cover image (main product image)","cover_file","","file",true,"accept=image/*")+
+   field("Additional product images (select multiple)","gallery_files","","file",true,"multiple accept=image/*")+
+   field("Sort order (lower appears first)","sort_order",p.sort_order??0,"number")+
+   field("SEO title","seo_title",p.seo_title||"","text",true)+
+   field("SEO description","seo_description",p.seo_description||"","textarea",true)+
+   `<label><input type="checkbox" name="is_featured" ${p.is_featured?"checked":""}> Show as featured on homepage</label>`+
+   `<label><input type="checkbox" name="is_published" ${p.is_published?"checked":""}> Publish on public website</label>`;
+ $("editorMessage").textContent="Choose a division first. Upload one cover image and any number of additional gallery images. Published products appear on the public catalogue; featured products can appear on the homepage.";
+ openModal();
+}
 async function loadBanners(){const {data,error}=await supabase.from("banners").select("id,heading,division_id,is_published,sort_order,divisions(name)").order("sort_order");if(error){say(error.message);return;}$("bannersTable").innerHTML=table(["HEADING","DIVISION","ORDER","STATUS","ACTIONS"],(data||[]).map(b=>`<tr><td>${b.heading}</td><td>${b.divisions?.name||"All site"}</td><td>${b.sort_order}</td><td><span class="status-pill">${b.is_published?"Published":"Draft"}</span></td><td><button data-edit-banner="${b.id}">Edit</button><button data-toggle-banner="${b.id}" data-published="${b.is_published}">${b.is_published?"Unpublish":"Publish"}</button><button data-delete-banner="${b.id}">Delete</button></td></tr>`).join(""));$("bannersTable").querySelectorAll("[data-edit-banner]").forEach(b=>b.onclick=()=>editBanner(b.dataset.editBanner));$("bannersTable").querySelectorAll("[data-toggle-banner]").forEach(b=>b.onclick=()=>togglePublish("banners",b.dataset.toggleBanner,b.dataset.published==="true",loadBanners));$("bannersTable").querySelectorAll("[data-delete-banner]").forEach(b=>b.onclick=()=>deleteRecord("banners",b.dataset.deleteBanner,loadBanners));}
 async function editBanner(id=null){editorType="banner";editingId=id;const ds=await divisions();let b={};if(id)b=(await supabase.from("banners").select("*").eq("id",id).single()).data||{};$("editorTitle").textContent=id?"Edit banner":"Add banner";$("editorFields").innerHTML=field("Heading","heading",b.heading||"")+field("Subheading","subheading",b.subheading||"","textarea",true)+selectField("Division (optional)","division_id",[{value:"",label:"All site / homepage"},...ds.map(x=>({value:x.id,label:x.name}))],b.division_id||"")+field("Image URL","image_url",b.image_url||"","url",true)+field("Upload image","banner_file","","file",true,"accept=image/*")+field("Button text","button_text",b.button_text||"Explore products")+field("Button link","button_link",b.button_link||"products.html")+field("Sort order","sort_order",b.sort_order??0,"number")+`<label><input type="checkbox" name="is_published" ${b.is_published?"checked":""}> Published</label>`;$("editorMessage").textContent="Upload a banner image or paste an image URL. The first published banner by sort order is used as the homepage hero.";openModal();}
 function openModal(){$("editorModal").hidden=false;}function closeModal(){$("editorModal").hidden=true;$("editorForm").reset();}$("closeModal").onclick=closeModal;$("cancelModal").onclick=closeModal;
 async function uploadFile(file,bucket){const safe=file.name.toLowerCase().replace(/[^a-z0-9.-]+/g,"-");const path=`${Date.now()}-${crypto.randomUUID()}-${safe}`;const {error}=await supabase.storage.from(bucket).upload(path,file,{upsert:false,contentType:file.type});if(error)throw error;return supabase.storage.from(bucket).getPublicUrl(path).data.publicUrl;}
 $("editorForm").addEventListener("submit",async e=>{e.preventDefault();const f=e.currentTarget,fd=new FormData(f),v=Object.fromEntries(fd.entries());$("editorMessage").textContent="Saving…";try{
  if(editorType==="product"){
-  const payload={name:v.name,slug:v.slug||slugify(v.name),division_id:v.division_id,category_id:v.category_id||null,short_description:v.short_description,description:v.description,origin:v.origin,grades:v.grades,packaging:v.packaging,seo_title:v.seo_title,seo_description:v.seo_description,sort_order:Number(v.sort_order||0),is_featured:f.elements.is_featured.checked,is_published:f.elements.is_published.checked};
-  try{payload.specifications=JSON.parse(v.specifications||"{}");}catch{throw new Error("Specifications must be valid JSON.");}
-  let cover=v.cover_image_url||null;const coverFile=f.elements.gallery_files.files[0];if(coverFile)cover=await uploadFile(coverFile,"product-images");payload.cover_image_url=cover;
-  let id=editingId;if(id){const {error}=await supabase.from("products").update(payload).eq("id",id);if(error)throw error;}else{const {data,error}=await supabase.from("products").insert(payload).select("id").single();if(error)throw error;id=data.id;}
-  const files=[...f.elements.gallery_files.files].slice(coverFile?1:0);for(let i=0;i<files.length;i++){const url=await uploadFile(files[i],"product-images");const {error}=await supabase.from("product_images").insert({product_id:id,image_url:url,alt_text:v.name,sort_order:i+1});if(error)throw error;}
-  if(cover){const {data:existing}=await supabase.from("product_images").select("id").eq("product_id",id).eq("image_url",cover).maybeSingle();if(!existing)await supabase.from("product_images").insert({product_id:id,image_url:cover,alt_text:v.name,sort_order:0});}
+  if(!v.division_id)throw new Error("Please select a business division.");
+  const payload={name:v.name.trim(),slug:v.slug||slugify(v.name),division_id:v.division_id,category_id:v.category_id||null,short_description:v.short_description||"",description:v.description||"",origin:v.origin||"",grades:v.grades||"",packaging:v.packaging||"",seo_title:v.seo_title||"",seo_description:v.seo_description||"",sort_order:Number(v.sort_order||0),is_featured:f.elements.is_featured.checked,is_published:f.elements.is_published.checked};
+  try{payload.specifications=JSON.parse(v.specifications||"{}");}catch{throw new Error("Specifications must be valid JSON. Example: {\"Grade\":\"A\",\"Packaging\":\"25 kg\"}");}
+  if(!payload.specifications || Array.isArray(payload.specifications) || typeof payload.specifications!=="object")throw new Error("Specifications must be a JSON object of name/value pairs.");
+  let id=editingId;
+  if(id){const {error}=await supabase.from("products").update(payload).eq("id",id);if(error)throw error;}
+  else{const {data,error}=await supabase.from("products").insert(payload).select("id").single();if(error)throw error;id=data.id;}
+  const coverFile=f.elements.cover_file.files[0];
+  if(coverFile){
+    const cover=await uploadFile(coverFile,"product-images");
+    const {error}=await supabase.from("products").update({cover_image_url:cover}).eq("id",id);
+    if(error)throw error;
+    const {error:imageError}=await supabase.from("product_images").insert({product_id:id,image_url:cover,alt_text:v.name,sort_order:0});
+    if(imageError)throw imageError;
+  }
+  const gallery=[...f.elements.gallery_files.files];
+  for(let i=0;i<gallery.length;i++){
+    const url=await uploadFile(gallery[i],"product-images");
+    const {error}=await supabase.from("product_images").insert({product_id:id,image_url:url,alt_text:v.name,sort_order:i+1});
+    if(error)throw error;
+  }
   await loadProducts();
  }else{
   const payload={heading:v.heading,subheading:v.subheading,division_id:v.division_id||null,image_url:v.image_url||null,button_text:v.button_text,button_link:v.button_link,sort_order:Number(v.sort_order||0),is_published:f.elements.is_published.checked};
