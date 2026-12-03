@@ -6,14 +6,32 @@ const slugify=s=>s.toLowerCase().trim().replace(/[^a-z0-9]+/g,"-").replace(/^-|-
 function field(label,name,value="",type="text",full=false,extra=""){return `<label class="${full?"full":""}">${label}${type==="textarea"?`<textarea name="${name}" ${extra}>${value??""}</textarea>`:`<input name="${name}" type="${type}" value="${String(value??"").replace(/"/g,"&quot;")}" ${extra}>`}</label>`}
 function selectField(label,name,options,value,full=false){return `<label class="${full?"full":""}">${label}<select name="${name}">${options.map(o=>`<option value="${o.value}" ${o.value===value?"selected":""}>${o.label}</option>`).join("")}</select></label>`}
 async function ensureAdmin(){
- if(!supabaseReady){$("loginMessage").textContent="Set your Supabase URL and anon key in js/config.js first.";return;}
- const {data:{session}}=await supabase.auth.getSession();
- if(session){currentUser=session.user;await showApp();}
+ if(!supabaseReady || !supabase){
+   $("loginMessage").textContent="Supabase is not configured. Check js/config.js.";
+   return;
+ }
+ const {data:{session},error}=await supabase.auth.getSession();
+ if(error){
+   $("loginMessage").textContent=error.message;
+   return;
+ }
+ if(session){
+   currentUser=session.user;
+   await showApp();
+ }
 }
+
+// Basic single-account login: no profiles table and no admin/editor role lookup.
+// Supabase Auth confirms the email/password. Database access is separately limited
+// by RLS policies to the one allowed user UUID in the supplied SQL setup.
 async function showApp(){
- const {data:profile}=await supabase.from("profiles").select("role").eq("id",currentUser.id).maybeSingle();
- if(!profile||!["admin","editor"].includes(profile.role)){await supabase.auth.signOut();$("loginMessage").textContent="This account does not have an authorised admin/editor role. Ask an administrator to assign your role.";return;}
- $("loginView").hidden=true;$("appView").hidden=false;$("adminEmail").textContent=currentUser.email;
+ if(!currentUser){
+   $("loginMessage").textContent="Please sign in to continue.";
+   return;
+ }
+ $("loginView").hidden=true;
+ $("appView").hidden=false;
+ $("adminEmail").textContent=currentUser.email || "Signed in";
  await loadOverview();
 }
 $("loginForm").addEventListener("submit", async e => {
@@ -84,4 +102,18 @@ async function togglePublish(table,id,published,reload){const {error}=await supa
 async function deleteRecord(table,id,reload){if(!confirm("Delete this record? This cannot be undone."))return;const {error}=await supabase.from(table).delete().eq("id",id);if(error)say(error.message);else{say("Record deleted.");await reload();await loadOverview();}}
 $("addProductBtn").onclick=()=>editProduct();$("addBannerBtn").onclick=()=>editBanner();
 async function loadEnquiries(){const {data,error}=await supabase.from("enquiries").select("*").order("created_at",{ascending:false}).limit(200);if(error){say(error.message);return;}$("enquiriesTable").innerHTML=table(["DATE","BUYER","CONTACT","PRODUCT / MESSAGE","STATUS"],(data||[]).map(x=>`<tr><td>${new Date(x.created_at).toLocaleDateString()}</td><td>${x.name}<br>${x.company_name||""}<br>${x.country||""}</td><td>${x.email}<br>${x.phone}</td><td>${x.product_name||""}<br>${x.message||""}</td><td><select data-enquiry-status="${x.id}">${["new","contacted","quotation_sent","converted","closed"].map(s=>`<option value="${s}" ${x.status===s?"selected":""}>${s.replace("_"," ")}</option>`).join("")}</select></td></tr>`).join(""));$("enquiriesTable").querySelectorAll("[data-enquiry-status]").forEach(s=>s.onchange=async()=>{const {error}=await supabase.from("enquiries").update({status:s.value}).eq("id",s.dataset.enquiryStatus);say(error?.message||"Enquiry status updated.");await loadOverview();});}
-if(supabaseReady){ensureAdmin();supabase.auth.onAuthStateChange((_event,session)=>{if(session&&!currentUser){currentUser=session.user;showApp();}});}else{$("loginMessage").textContent="Configure js/config.js before using the admin dashboard.";}
+if(supabaseReady && supabase){
+ ensureAdmin();
+ supabase.auth.onAuthStateChange((event,session)=>{
+   if(event==="SIGNED_OUT"){
+     currentUser=null;
+     $("appView").hidden=true;
+     $("loginView").hidden=false;
+   }else if(session && (!currentUser || currentUser.id!==session.user.id)){
+     currentUser=session.user;
+     showApp();
+   }
+ });
+}else{
+ $("loginMessage").textContent="Configure js/config.js before using the admin dashboard.";
+}
