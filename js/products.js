@@ -1,12 +1,44 @@
-import { supabase, supabaseReady, escapeHtml } from "./supabase.js";
-import "./site.js";
-const list=document.getElementById("productList"), filter=document.getElementById("divisionFilter");
-const params=new URLSearchParams(location.search); if(params.get("division"))filter.value=params.get("division");
-async function load(){
- if(!supabaseReady){list.innerHTML='<div class="empty-state">Connect Supabase and publish products from the admin dashboard to display your catalogue.</div>';return;}
- let q=supabase.from("products").select("id,name,slug,short_description,cover_image_url,divisions(name,slug)").eq("is_published",true).order("sort_order");
- if(filter.value) q=q.eq("divisions.slug",filter.value);
- const {data,error}=await q; if(error)throw error;
- list.innerHTML=data?.length?data.map(p=>`<article class="product-card"><img src="${escapeHtml(p.cover_image_url||"")}" alt="${escapeHtml(p.name)}" loading="lazy"><div class="product-card-body"><p class="eyebrow">${escapeHtml(p.divisions?.name||"")}</p><h3>${escapeHtml(p.name)}</h3><p>${escapeHtml(p.short_description||"")}</p><a href="product.html?slug=${encodeURIComponent(p.slug)}">VIEW DETAILS ↗</a></div></article>`).join(""):'<div class="empty-state">No products found in this division.</div>';
+import { supabase, supabaseReady } from "./supabase.js";
+const list=document.getElementById("productList");
+const filter=document.getElementById("divisionFilter");
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function card(p){
+ const image=p.cover_image_url||p.product_images?.[0]?.image_url||"";
+ return `<article class="product-card">
+  <a class="product-card-image" href="product.html?slug=${encodeURIComponent(p.slug)}">${image?`<img src="${esc(image)}" alt="${esc(p.name)}" loading="lazy">`:`<span class="image-placeholder">TK IMPEX ZONE</span>`}</a>
+  <div class="product-card-content"><p class="eyebrow">${esc(p.divisions?.name||"PRODUCT")}</p>
+  <h3><a href="product.html?slug=${encodeURIComponent(p.slug)}">${esc(p.name)}</a></h3>
+  <p>${esc(p.short_description||"Contact us for product specifications and availability.")}</p>
+  <a href="product.html?slug=${encodeURIComponent(p.slug)}">View product details ↗</a></div></article>`;
 }
-filter.addEventListener("change",load);load().catch(e=>{console.error(e);list.innerHTML='<div class="empty-state">Could not load catalogue. Check Supabase configuration.</div>';});
+async function load(){
+ if(!supabaseReady||!supabase){list.innerHTML="<p>Catalogue is temporarily unavailable. Please contact our team.</p>";return;}
+ list.innerHTML="<p>Loading products…</p>";
+ let q=supabase.from("products").select("id,name,slug,short_description,cover_image_url,division_id,divisions(name)").eq("is_published",true).order("sort_order").order("name");
+ if(filter?.value)q=q.eq("division_id",filter.value);
+ const {data,error}=await q;
+ if(error){console.error(error);list.innerHTML="<p>Unable to load products right now. Please contact us.</p>";return;}
+ if(!data?.length){list.innerHTML="<p>No products are listed in this division yet. Please contact us for availability.</p>";return;}
+ const ids=data.map(p=>p.id);
+ const {data:images}=await supabase.from("product_images").select("product_id,image_url,alt_text,sort_order").in("product_id",ids).order("sort_order");
+ const byId={};(images||[]).forEach(im=>(byId[im.product_id]??=[]).push(im));
+ data.forEach(p=>p.product_images=byId[p.id]||[]);
+ list.innerHTML=data.map(card).join("");
+}
+async function initFilter(){
+ if(!filter||!supabaseReady||!supabase)return;
+ const selected=new URLSearchParams(location.search).get("division")||"";
+ const {data}=await supabase.from("divisions").select("id,name").order("name");
+ if(data?.length){
+   filter.innerHTML='<option value="">All divisions</option>'+data.map(d=>`<option value="${esc(d.id)}">${esc(d.name)}</option>`).join("");
+   filter.value=selected;
+ }
+}
+filter?.addEventListener("change",()=>{
+ const url=new URL(location.href);
+ if(filter.value)url.searchParams.set("division",filter.value);else url.searchParams.delete("division");
+ history.replaceState({}, "", url);
+ load();
+});
+await initFilter();
+load();
