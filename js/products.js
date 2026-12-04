@@ -23,7 +23,9 @@ async function load(){
  const {data:images}=await supabase.from("product_images").select("product_id,image_url,alt_text,sort_order").in("product_id",ids).order("sort_order");
  const byId={};(images||[]).forEach(im=>(byId[im.product_id]??=[]).push(im));
  data.forEach(p=>p.product_images=byId[p.id]||[]);
- list.innerHTML=data.map(card).join("");
+ if(filter?.value){list.innerHTML=data.map(card).join("");return;}
+ const groups={};data.forEach(p=>(groups[p.divisions?.name||"Other"]??=[]).push(p));
+ list.innerHTML=Object.entries(groups).sort((a,b)=>a[0].localeCompare(b[0])).map(([name,items])=>`<h3 class="division-title">${esc(name)} <span>${items.length} product${items.length===1?"":"s"}</span></h3>`+items.map(card).join("")).join("");
 }
 async function initFilter(){
  if(!filter||!supabaseReady||!supabase)return;
